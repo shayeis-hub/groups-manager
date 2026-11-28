@@ -74,25 +74,27 @@ export async function deleteMessageTemplate(id: string) {
 // due by the bridge's sweep, so applying a set to a group that's already a
 // few weeks in would otherwise blast out every "missed" week's messages at
 // once instead of just the ones still ahead.
+// Fixed send times: the first message of a cycle (week 1 opening, with the
+// welcome video) goes out at 10:30, everything else at 09:00.
+export function getTemplateSendDate(startDate: string, t: Pick<MessageTemplate, "weekOffset" | "dayOfWeek">): Date {
+  const d = getDateForWeek(startDate, t.weekOffset, t.dayOfWeek);
+  if (t.weekOffset === 1 && t.dayOfWeek === 0) d.setHours(10, 30, 0, 0);
+  else d.setHours(9, 0, 0, 0);
+  return d;
+}
+
 export async function applyTemplatesToGroup(
   group: Group,
-  templates: MessageTemplate[],
-  timeOfDay: string // "HH:MM"
+  templates: MessageTemplate[]
 ): Promise<{ scheduled: number; skipped: number }> {
-  const [hours, minutes] = timeOfDay.split(":").map(Number);
   const links = group.whatsappGroups ?? [];
   const now = new Date();
 
-  const upcoming = templates.filter((t) => {
-    const scheduledFor = getDateForWeek(group.startDate, t.weekOffset, t.dayOfWeek);
-    scheduledFor.setHours(hours, minutes, 0, 0);
-    return scheduledFor > now;
-  });
+  const upcoming = templates.filter((t) => getTemplateSendDate(group.startDate, t) > now);
 
   await Promise.all(
     upcoming.flatMap((t) => {
-      const scheduledFor = getDateForWeek(group.startDate, t.weekOffset, t.dayOfWeek);
-      scheduledFor.setHours(hours, minutes, 0, 0);
+      const scheduledFor = getTemplateSendDate(group.startDate, t);
       return links.map((link) =>
         queueWhatsappCommand({
           uid: group.userId,

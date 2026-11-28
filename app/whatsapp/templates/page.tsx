@@ -5,7 +5,7 @@ import Link from "next/link";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
-import { Group, getDateForWeek } from "@/lib/groups";
+import { Group } from "@/lib/groups";
 import {
   MessageTemplate,
   TemplateSet,
@@ -13,6 +13,7 @@ import {
   deleteMessageTemplate,
   deleteTemplateSet,
   applyTemplatesToGroup,
+  getTemplateSendDate,
 } from "@/lib/messageTemplates";
 import { previewStorageFile } from "@/lib/whatsapp";
 import TemplateForm from "@/components/TemplateForm";
@@ -29,7 +30,6 @@ export default function TemplatesPage() {
 
   const [applyGroupId, setApplyGroupId] = useState("");
   const [applySetId, setApplySetId] = useState("");
-  const [applyTime, setApplyTime] = useState("09:00");
   const [applying, setApplying] = useState(false);
   const [applyFeedback, setApplyFeedback] = useState("");
 
@@ -88,12 +88,7 @@ export default function TemplatesPage() {
   const runApply = async () => {
     if (!applyGroup || matchingTemplates.length === 0) return;
     const now = new Date();
-    const upcomingCount = matchingTemplates.filter((t) => {
-      const d = getDateForWeek(applyGroup.startDate, t.weekOffset, t.dayOfWeek);
-      const [h, m] = applyTime.split(":").map(Number);
-      d.setHours(h, m, 0, 0);
-      return d > now;
-    }).length;
+    const upcomingCount = matchingTemplates.filter((t) => getTemplateSendDate(applyGroup.startDate, t) > now).length;
     const skippedCount = matchingTemplates.length - upcomingCount;
     const total = upcomingCount * (applyGroup.whatsappGroups?.length ?? 0);
     const skipNote = skippedCount > 0 ? ` (${skippedCount} הודעות ידלגו כי התאריך שלהן כבר עבר)` : "";
@@ -107,7 +102,7 @@ export default function TemplatesPage() {
     setApplying(true);
     setApplyFeedback("");
     try {
-      const { scheduled, skipped } = await applyTemplatesToGroup(applyGroup, matchingTemplates, applyTime);
+      const { scheduled, skipped } = await applyTemplatesToGroup(applyGroup, matchingTemplates);
       setApplyFeedback(
         skipped > 0
           ? `תוזמנו ${scheduled} הודעות. ${skipped} הודעות דולגו כי התאריך שלהן כבר עבר.`
@@ -198,15 +193,7 @@ export default function TemplatesPage() {
               )}
 
               <div className="flex flex-wrap items-center gap-3">
-                <label className="text-sm text-gray-500 flex items-center gap-2">
-                  שעת שליחה:
-                  <input
-                    type="time"
-                    value={applyTime}
-                    onChange={(e) => setApplyTime(e.target.value)}
-                    className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-gray-700 bg-gray-50"
-                  />
-                </label>
+                <p className="text-sm text-gray-500">שעת שליחה: 09:00 (פתיחת שבוע 1: 10:30)</p>
                 <button
                   onClick={runApply}
                   disabled={applying || !applySetId || matchingTemplates.length === 0}
