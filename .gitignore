@@ -44,3 +44,6 @@ yarn-error.log*
 next-env.d.ts
 
 .vercel
+
+# compiled host-PC tools (built from tools/*/*.cs)
+tools/**/*.exe

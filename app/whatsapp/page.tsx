@@ -11,6 +11,7 @@ import { WhatsappCommand, WhatsappSession, WhatsappAttachment, requestWhatsappCo
 import WhatsappConnectCard from "@/components/WhatsappConnectCard";
 import LibraryAttachmentModal from "@/components/LibraryAttachmentModal";
 import BroadcastAllModal from "@/components/BroadcastAllModal";
+import BridgeRestartCard from "@/components/BridgeRestartCard";
 
 const OPEN_STATE_LABEL: Record<string, string> = {
   open: "כל הקבוצות הפעילות פתוחות לכתיבה",
@@ -252,6 +253,8 @@ export default function WhatsappManagementPage() {
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
         <WhatsappConnectCard session={session} onConnect={() => requestWhatsappConnection(user.uid)} />
+
+        <BridgeRestartCard uid={user.uid} />
 
         <div className="flex gap-3">
           <Link
