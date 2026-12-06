@@ -66,6 +66,14 @@ export default function WhatsappGroupPicker({ uid, value, excludeGroupId, onChan
   const addManual = () => {
     const id = manual.trim();
     if (!id) return;
+    // The bridge can only send to a real JID. An invite link / code would be
+    // saved as-is and every send to it would then fail ("jidDecode ... undefined").
+    if (!/^\d+(-\d+)?@g\.us$/.test(id)) {
+      setConflictMsg(
+        "זה לא מזהה קבוצה תקין. קישור הזמנה (chat.whatsapp.com) לא מתאים - בחר את הקבוצה מהרשימה למעלה, או הדבק מזהה בפורמט 120363...@g.us"
+      );
+      return;
+    }
     addLink({ id, name: "" });
     setManual("");
   };

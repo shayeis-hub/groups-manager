@@ -15,6 +15,7 @@ export interface BridgeControl {
   restartHandledAt?: Timestamp; // copy of the restartRequestedAt it last handled
   lastRestartAt?: Timestamp;
   lastRestartResult?: "ok-task" | "ok-direct" | "failed" | "stale";
+  lastRestartReason?: "manual" | "auto-overdue"; // auto = the watchdog saw due sends stuck and restarted by itself
 }
 
 export async function requestBridgeRestart(uid: string) {

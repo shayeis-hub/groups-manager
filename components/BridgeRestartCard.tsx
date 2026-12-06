@@ -96,7 +96,8 @@ export default function BridgeRestartCard({ uid }: { uid: string }) {
       )}
       {!pending && handled !== undefined && ctl.lastRestartResult && (
         <p className="text-sm text-gray-500">
-          הפעלה אחרונה ב-{clock((ctl.lastRestartAt ?? ctl.restartHandledAt)!.toMillis())}: {RESULT_LABEL[ctl.lastRestartResult] ?? ctl.lastRestartResult}
+          הפעלה אחרונה ב-{clock((ctl.lastRestartAt ?? ctl.restartHandledAt)!.toMillis())}
+          {ctl.lastRestartReason === "auto-overdue" ? " (אוטומטית, כי הודעות מתוזמנות התעכבו)" : ""}: {RESULT_LABEL[ctl.lastRestartResult] ?? ctl.lastRestartResult}
         </p>
       )}
       {error && <p className="text-sm text-red-600">{error}</p>}
