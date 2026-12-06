@@ -218,18 +218,25 @@ static class Program
             // ---- 6. prove the lock works: a second copy must exit with code 3 at once
             if (holders.Count == 1)
             {
-                Log("6) Testing the lock (starting a second copy, it should exit immediately)...");
-                var psi = new ProcessStartInfo(nodeExe, "bridge.js") { WorkingDirectory = dir, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                // Only the lock module is started, never a full second bridge, so a broken lock
+                // can't cause a second WhatsApp connection during the test.
+                Log("6) Testing the lock (a second copy of the lock must exit with code 3)...");
+                var psi = new ProcessStartInfo(nodeExe, "single-instance.js") { WorkingDirectory = dir, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
                 using (var p2 = Process.Start(psi))
                 {
+                    var outText = new StringBuilder();
+                    p2.OutputDataReceived += (s, ev) => { if (ev.Data != null) outText.AppendLine(ev.Data); };
+                    p2.ErrorDataReceived += (s, ev) => { if (ev.Data != null) outText.AppendLine(ev.Data); };
+                    p2.BeginOutputReadLine();
+                    p2.BeginErrorReadLine();
                     if (p2.WaitForExit(15000))
                     {
                         if (p2.ExitCode == 3) Log("   OK - the second copy refused to start (exit code 3)");
-                        else { Log("   UNEXPECTED exit code " + p2.ExitCode + " from the second copy"); result = 1; }
+                        else { Log("   UNEXPECTED exit code " + p2.ExitCode + ": " + outText.ToString().Trim()); result = 1; }
                     }
                     else
                     {
-                        Log("   FAILED - the second copy kept running, killing it. The lock does not work.");
+                        Log("   FAILED - the lock test kept running, killing it. Output: " + outText.ToString().Trim());
                         try { p2.Kill(); } catch { }
                         result = 1;
                     }
