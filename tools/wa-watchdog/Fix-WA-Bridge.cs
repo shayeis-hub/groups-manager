@@ -134,7 +134,8 @@ static class Program
                 var cm = Regex.Match(xml, "<Command>(.*?)</Command>", RegexOptions.Singleline);
                 if (cm.Success && cm.Groups[1].Value.Trim().Length > 0) node = cm.Groups[1].Value.Trim().Trim('"');
                 if (!Regex.IsMatch(xml, "bridge\\.js", RegexOptions.IgnoreCase)) throw new Exception("The task '" + BridgeTask + "' does not run bridge.js.");
-                Log("   task runs: " + node + "   (state is checked below)");
+                var am = Regex.Match(xml, "<Arguments>(.*?)</Arguments>", RegexOptions.Singleline);
+                Log("   task action: " + node + " " + (am.Success ? am.Groups[1].Value.Trim() : ""));
                 if (!Regex.IsMatch(xml, "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>")) Log("   WARNING: ExecutionTimeLimit is not unlimited (PT0S). Windows may kill the bridge after 72 hours.");
                 if (!Regex.IsMatch(xml, "<RestartOnFailure>")) Log("   WARNING: no restart-on-failure policy on the task.");
                 if (!Regex.IsMatch(xml, "<LogonType>S4U</LogonType>")) Log("   WARNING: task logon type is not S4U.");
@@ -188,18 +189,10 @@ static class Program
                 Log("   patched (backup: bridge.js.bak-before-lock)");
             }
 
-            // ---- 4. watchdog files + task
-            Log("4) Installing the watchdog...");
+            // ---- 4. watchdog file (the task is created after the bridge is up, once node.exe is known)
+            Log("4) Writing watchdog.mjs...");
             File.WriteAllText(Path.Combine(dir, "watchdog.mjs"), Resource("watchdog.mjs"), new UTF8Encoding(false));
             if (xml == null) throw new Exception("Cannot create the watchdog task without the existing '" + BridgeTask + "' task to copy.");
-            string wxml = Regex.Replace(xml, "bridge\\.js", "watchdog.mjs", RegexOptions.IgnoreCase);
-            wxml = Regex.Replace(wxml, "<URI>.*?</URI>", "", RegexOptions.Singleline);
-            string tmp = Path.Combine(Path.GetTempPath(), "wa-watchdog-task.xml");
-            File.WriteAllText(tmp, wxml, Encoding.Unicode);
-            outp = Run("schtasks.exe", "/Create /TN \"" + WatchdogTask + "\" /XML \"" + tmp + "\" /F", out code);
-            File.Delete(tmp);
-            if (code != 0) throw new Exception("schtasks /Create failed: " + outp);
-            Log("   task '" + WatchdogTask + "' created");
 
             // ---- 5. start the bridge, only through its task
             Log("5) Starting the bridge through its scheduled task...");
@@ -210,11 +203,23 @@ static class Program
             if (holders.Count == 1) Log("   OK - exactly one bridge is running (pid " + holders[0] + ")");
             else { Log("   FAILED - expected exactly one bridge holding the lock, found " + holders.Count); result = 1; }
 
+            // the real node.exe: the process that holds the lock (the task itself runs cmd.exe)
+            string nodeExe = null;
+            if (holders.Count == 1)
+                foreach (var p in NodeProcesses()) if (p.Pid == holders[0]) nodeExe = p.Path;
+            if (string.IsNullOrEmpty(nodeExe))
+            {
+                string w = Run("where.exe", "node", out code);
+                if (code == 0 && w.Length > 0) nodeExe = w.Split(new[] { '\n' })[0].Trim();
+            }
+            Log("   node.exe: " + (nodeExe ?? "(not found)"));
+            if (string.IsNullOrEmpty(nodeExe)) throw new Exception("Could not find node.exe.");
+
             // ---- 6. prove the lock works: a second copy must exit with code 3 at once
             if (holders.Count == 1)
             {
                 Log("6) Testing the lock (starting a second copy, it should exit immediately)...");
-                var psi = new ProcessStartInfo(node, "bridge.js") { WorkingDirectory = dir, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                var psi = new ProcessStartInfo(nodeExe, "bridge.js") { WorkingDirectory = dir, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
                 using (var p2 = Process.Start(psi))
                 {
                     if (p2.WaitForExit(15000))
@@ -231,11 +236,23 @@ static class Program
                 }
             }
 
-            // ---- 7. start the watchdog
-            Log("7) Starting the watchdog...");
+            // ---- 7. watchdog task (direct node.exe action, same trigger/user/settings as the bridge task) + start
+            Log("7) Creating and starting the watchdog task...");
+            string exec = "<Exec><Command>" + nodeExe + "</Command><Arguments>watchdog.mjs</Arguments><WorkingDirectory>" + dir + "</WorkingDirectory></Exec>";
+            if (!Regex.IsMatch(xml, "<Exec>.*?</Exec>", RegexOptions.Singleline)) throw new Exception("The bridge task has no <Exec> action to copy settings from.");
+            string wxml = Regex.Replace(xml, "<Exec>.*?</Exec>", exec.Replace("$", "$$"), RegexOptions.Singleline);
+            wxml = Regex.Replace(wxml, "<URI>.*?</URI>", "", RegexOptions.Singleline);
+            string tmp = Path.Combine(Path.GetTempPath(), "wa-watchdog-task.xml");
+            File.WriteAllText(tmp, wxml, Encoding.Unicode);
+            outp = Run("schtasks.exe", "/Create /TN \"" + WatchdogTask + "\" /XML \"" + tmp + "\" /F", out code);
+            File.Delete(tmp);
+            if (code != 0) throw new Exception("schtasks /Create failed: " + outp);
             outp = Run("schtasks.exe", "/Run /TN \"" + WatchdogTask + "\"", out code);
             if (code != 0) throw new Exception("schtasks /Run (watchdog) failed: " + outp);
             Thread.Sleep(14000);
+            string q = Run("schtasks.exe", "/Query /TN \"" + WatchdogTask + "\" /V /FO LIST", out code);
+            foreach (string ln in q.Split(new[] { '\n' }))
+                if (Regex.IsMatch(ln, "^\\s*(Status|Last Result|Last Run Time|Run As User|Task To Run)", RegexOptions.IgnoreCase)) Log("   " + ln.Trim());
             bool wdRunning = false;
             foreach (var p in NodeProcesses()) if (Regex.IsMatch(p.Cmd, "watchdog\\.mjs", RegexOptions.IgnoreCase)) wdRunning = true;
             string wlog = Path.Combine(dir, "watchdog.log");
