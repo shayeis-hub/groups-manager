@@ -139,6 +139,40 @@ export async function updateScheduledMessage(commandId: string, text: string, sc
   });
 }
 
+// Puts `line` on its own first line of every upcoming scheduled text, ahead of
+// the existing message. Idempotent (texts that already start with it are
+// left alone) and only touches messages still in the future. Updates are
+// individual rather than batched: the rules lock a command the moment the
+// bridge claims it, and one claimed doc would otherwise fail a whole batch.
+export async function prependLineToScheduledMessages(
+  commands: WhatsappCommand[],
+  line: string
+): Promise<{ updated: number; skipped: number; failed: number }> {
+  const now = Date.now();
+  let skipped = 0;
+  const todo = commands.filter((m) => {
+    const future = m.scheduledFor && m.scheduledFor.toMillis() > now;
+    const text = m.text?.trim();
+    if (!future || !text || text === line || text.startsWith(line + "\n")) {
+      skipped++;
+      return false;
+    }
+    return true;
+  });
+
+  let updated = 0;
+  let failed = 0;
+  for (let i = 0; i < todo.length; i += 20) {
+    const results = await Promise.allSettled(
+      todo.slice(i, i + 20).map((m) =>
+        updateDoc(doc(db, "whatsappCommands", m.id), { text: `${line}\n${m.text!.trim()}` })
+      )
+    );
+    results.forEach((r) => (r.status === "fulfilled" ? updated++ : failed++));
+  }
+  return { updated, skipped, failed };
+}
+
 // Deliberately doesn't delete the Storage file even if the command carried
 // an attachment: when a group is linked to more than one WhatsApp group, the
 // same attachment path is shared across one command doc per link, so this

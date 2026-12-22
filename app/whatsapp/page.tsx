@@ -7,7 +7,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { Group, getCurrentWeek, PROGRAM_WEEKS, isGroupActive, isGroupFinished, daysSinceProgramEnded } from "@/lib/groups";
 import ScheduledMessagesModal from "@/components/ScheduledMessagesModal";
-import { WhatsappCommand, WhatsappSession, WhatsappAttachment, requestWhatsappConnection, queueWhatsappCommand, uploadWhatsappAttachment, previewStorageFile } from "@/lib/whatsapp";
+import { WhatsappCommand, WhatsappSession, WhatsappAttachment, prependLineToScheduledMessages, requestWhatsappConnection, queueWhatsappCommand, uploadWhatsappAttachment, previewStorageFile } from "@/lib/whatsapp";
 import WhatsappConnectCard from "@/components/WhatsappConnectCard";
 import LibraryAttachmentModal from "@/components/LibraryAttachmentModal";
 import BroadcastAllModal from "@/components/BroadcastAllModal";
@@ -41,6 +41,25 @@ export default function WhatsappManagementPage() {
   const [closeText, setCloseText] = useState("");
   const [closing, setClosing] = useState(false);
   const [closeFeedback, setCloseFeedback] = useState("");
+  const [tagBusy, setTagBusy] = useState(false);
+  const [tagFeedback, setTagFeedback] = useState("");
+
+  const addAllTag = async () => {
+    const upcoming = scheduled.filter((m) => m.scheduledFor!.toMillis() > Date.now()).length;
+    if (!confirm(`להוסיף שורת @all בתחילת כל ההודעות המתוזמנות הבאות (${upcoming} הודעות)?`)) return;
+    setTagBusy(true);
+    setTagFeedback("");
+    try {
+      const { updated, skipped, failed } = await prependLineToScheduledMessages(scheduled, "@all");
+      setTagFeedback(
+        `עודכנו ${updated} הודעות` +
+          (skipped ? `, ${skipped} דולגו (כבר עם @all, ללא טקסט או שעברו)` : "") +
+          (failed ? `, ${failed} נכשלו (כנראה כבר נשלחו)` : "")
+      );
+    } finally {
+      setTagBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -275,6 +294,19 @@ export default function WhatsappManagementPage() {
             )}
           </button>
         </div>
+
+        {scheduled.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <button
+              onClick={addAllTag}
+              disabled={tagBusy}
+              className="bg-white border border-gray-200 hover:border-indigo-300 hover:bg-indigo-50 text-gray-700 hover:text-indigo-700 font-semibold px-6 py-3 rounded-xl transition shadow-sm disabled:opacity-50"
+            >
+              {tagBusy ? "מעדכן..." : "הוסף @all בתחילת כל ההודעות המתוזמנות"}
+            </button>
+            {tagFeedback && <p className="text-sm text-gray-500 px-1">{tagFeedback}</p>}
+          </div>
+        )}
 
         {session?.status === "connected" && (
           <>
